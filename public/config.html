@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Config — EV Charger Scheduler</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <style>[x-cloak] { display: none !important; }</style>
+</head>
+<body class="bg-gray-50 min-h-screen" x-data="configApp()" x-init="init()" x-cloak>
+
+  <!-- Toast -->
+  <div x-show="toast.visible" x-transition
+    class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white"
+    :class="toast.error ? 'bg-red-500' : 'bg-green-600'"
+    x-text="toast.message">
+  </div>
+
+  <!-- Header -->
+  <header class="bg-white border-b border-gray-200 shadow-sm">
+    <div class="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <a href="/" class="text-gray-400 hover:text-gray-600 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+        </a>
+        <span class="text-2xl">⚡</span>
+        <h1 class="text-lg font-bold text-gray-800">Configuration</h1>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-4xl mx-auto px-4 py-8 space-y-8">
+
+    <!-- Schedule Settings -->
+    <section class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+      <h2 class="text-base font-semibold text-gray-800 mb-5">Schedule Settings</h2>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Working hours start</label>
+          <input type="number" min="0" max="23" x-model.number="config.working_hours_start"
+            class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Working hours end</label>
+          <input type="number" min="1" max="24" x-model.number="config.working_hours_end"
+            class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Working days (e.g. 1-5)</label>
+          <input type="text" x-model="config.working_days" placeholder="1-5"
+            class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
+          <p class="text-xs text-gray-400 mt-1">Mon=1, Tue=2, … Sat=6, Sun=7</p>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Booking horizon (weeks)</label>
+          <input type="number" min="1" max="52" x-model.number="config.booking_horizon_weeks"
+            class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
+        </div>
+      </div>
+      <div class="mt-5">
+        <button @click="saveConfig()"
+          class="bg-green-600 hover:bg-green-700 text-white rounded-lg px-5 py-2 text-sm font-semibold transition">
+          Save settings
+        </button>
+      </div>
+    </section>
+
+    <!-- Chargers -->
+    <section class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+      <h2 class="text-base font-semibold text-gray-800 mb-5">Chargers</h2>
+
+      <div class="space-y-3 mb-5">
+        <template x-for="charger in chargers" :key="charger.id">
+          <div class="flex items-center gap-3">
+            <template x-if="editingCharger && editingCharger.id === charger.id">
+              <div class="flex flex-1 gap-2">
+                <input type="text" x-model="editingCharger.name" placeholder="Charger name"
+                  class="flex-1 border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
+                <input type="text" x-model="editingCharger.description" placeholder="Description (optional)"
+                  class="flex-1 border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
+                <button @click="saveCharger()" class="bg-green-600 hover:bg-green-700 text-white rounded-lg px-3 py-1.5 text-sm font-medium transition">Save</button>
+                <button @click="editingCharger = null" class="border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg px-3 py-1.5 text-sm transition">Cancel</button>
+              </div>
+            </template>
+            <template x-if="!editingCharger || editingCharger.id !== charger.id">
+              <div class="flex flex-1 items-center gap-3">
+                <div class="flex-1">
+                  <span class="text-sm font-medium text-gray-800" x-text="charger.name"></span>
+                  <span x-show="charger.description" class="text-xs text-gray-400 ml-2" x-text="charger.description"></span>
+                </div>
+                <button @click="startEditCharger(charger)" class="text-xs text-blue-600 hover:underline">Edit</button>
+                <button @click="deleteCharger(charger.id)" class="text-xs text-red-500 hover:underline">Delete</button>
+              </div>
+            </template>
+          </div>
+        </template>
+      </div>
+
+      <!-- Add charger -->
+      <div class="flex gap-2 pt-4 border-t border-gray-100">
+        <input type="text" x-model="newCharger.name" placeholder="New charger name" @keydown.enter="addCharger()"
+          class="flex-1 border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
+        <input type="text" x-model="newCharger.description" placeholder="Description (optional)" @keydown.enter="addCharger()"
+          class="flex-1 border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
+        <button @click="addCharger()" class="bg-green-600 hover:bg-green-700 text-white rounded-lg px-4 py-1.5 text-sm font-semibold transition">Add</button>
+      </div>
+    </section>
+
+    <!-- Employees -->
+    <section class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+      <h2 class="text-base font-semibold text-gray-800 mb-5">Employees</h2>
+
+      <div class="space-y-3 mb-5">
+        <template x-for="emp in employees" :key="emp.id">
+          <div class="flex items-center gap-3">
+            <template x-if="editingEmployee && editingEmployee.id === emp.id">
+              <div class="flex flex-1 gap-2">
+                <input type="text" x-model="editingEmployee.name" placeholder="Name"
+                  class="flex-1 border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
+                <button @click="saveEmployee()" class="bg-green-600 hover:bg-green-700 text-white rounded-lg px-3 py-1.5 text-sm font-medium transition">Save</button>
+                <button @click="editingEmployee = null" class="border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg px-3 py-1.5 text-sm transition">Cancel</button>
+              </div>
+            </template>
+            <template x-if="!editingEmployee || editingEmployee.id !== emp.id">
+              <div class="flex flex-1 items-center gap-3">
+                <span class="flex-1 text-sm font-medium text-gray-800" x-text="emp.name"></span>
+                <button @click="startEditEmployee(emp)" class="text-xs text-blue-600 hover:underline">Edit</button>
+                <button @click="deleteEmployee(emp.id)" class="text-xs text-red-500 hover:underline">Delete</button>
+              </div>
+            </template>
+          </div>
+        </template>
+      </div>
+
+      <!-- Add employee -->
+      <div class="flex gap-2 pt-4 border-t border-gray-100">
+        <input type="text" x-model="newEmployeeName" placeholder="New employee name" @keydown.enter="addEmployee()"
+          class="flex-1 border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
+        <button @click="addEmployee()" class="bg-green-600 hover:bg-green-700 text-white rounded-lg px-4 py-1.5 text-sm font-semibold transition">Add</button>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+  function configApp() {
+    return {
+      config: {},
+      chargers: [],
+      employees: [],
+      newCharger: { name: '', description: '' },
+      newEmployeeName: '',
+      editingCharger: null,
+      editingEmployee: null,
+      toast: { visible: false, message: '', error: false, _timer: null },
+
+      async init() {
+        await Promise.all([this.loadConfig(), this.loadChargers(), this.loadEmployees()]);
+      },
+
+      async loadConfig() {
+        const r = await fetch('/api/config');
+        this.config = await r.json();
+      },
+
+      async loadChargers() {
+        const r = await fetch('/api/chargers');
+        this.chargers = await r.json();
+      },
+
+      async loadEmployees() {
+        const r = await fetch('/api/employees');
+        this.employees = await r.json();
+      },
+
+      async saveConfig() {
+        const r = await fetch('/api/config', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(this.config),
+        });
+        if (r.ok) { this.showToast('Settings saved'); }
+        else { this.showToast('Failed to save settings', true); }
+      },
+
+      // Chargers
+      async addCharger() {
+        if (!this.newCharger.name.trim()) return;
+        const r = await fetch('/api/chargers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(this.newCharger),
+        });
+        if (r.ok) {
+          const data = await r.json();
+          this.chargers.push(data);
+          this.newCharger = { name: '', description: '' };
+          this.showToast('Charger added');
+        } else {
+          const data = await r.json();
+          this.showToast(data.error || 'Failed', true);
+        }
+      },
+
+      startEditCharger(charger) {
+        this.editingCharger = { ...charger };
+      },
+
+      async saveCharger() {
+        const { id, name, description } = this.editingCharger;
+        const r = await fetch(`/api/chargers/${id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, description }),
+        });
+        if (r.ok) {
+          const data = await r.json();
+          const idx = this.chargers.findIndex(c => c.id === id);
+          if (idx !== -1) this.chargers[idx] = data;
+          this.editingCharger = null;
+          this.showToast('Charger updated');
+        } else {
+          const data = await r.json();
+          this.showToast(data.error || 'Failed', true);
+        }
+      },
+
+      async deleteCharger(id) {
+        if (!confirm('Delete this charger? Existing bookings will be retained.')) return;
+        const r = await fetch(`/api/chargers/${id}`, { method: 'DELETE' });
+        if (r.ok) {
+          this.chargers = this.chargers.filter(c => c.id !== id);
+          this.showToast('Charger deleted');
+        } else {
+          this.showToast('Failed to delete', true);
+        }
+      },
+
+      // Employees
+      async addEmployee() {
+        if (!this.newEmployeeName.trim()) return;
+        const r = await fetch('/api/employees', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: this.newEmployeeName.trim() }),
+        });
+        if (r.ok) {
+          const data = await r.json();
+          this.employees.push(data);
+          this.newEmployeeName = '';
+          this.showToast('Employee added');
+        } else {
+          const data = await r.json();
+          this.showToast(data.error || 'Failed', true);
+        }
+      },
+
+      startEditEmployee(emp) {
+        this.editingEmployee = { ...emp };
+      },
+
+      async saveEmployee() {
+        const { id, name } = this.editingEmployee;
+        const r = await fetch(`/api/employees/${id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name }),
+        });
+        if (r.ok) {
+          const data = await r.json();
+          const idx = this.employees.findIndex(e => e.id === id);
+          if (idx !== -1) this.employees[idx] = data;
+          this.editingEmployee = null;
+          this.showToast('Employee updated');
+        } else {
+          const data = await r.json();
+          this.showToast(data.error || 'Failed', true);
+        }
+      },
+
+      async deleteEmployee(id) {
+        if (!confirm('Remove this employee?')) return;
+        const r = await fetch(`/api/employees/${id}`, { method: 'DELETE' });
+        if (r.ok) {
+          this.employees = this.employees.filter(e => e.id !== id);
+          this.showToast('Employee removed');
+        } else {
+          this.showToast('Failed to delete', true);
+        }
+      },
+
+      showToast(message, error = false) {
+        if (this.toast._timer) clearTimeout(this.toast._timer);
+        this.toast = { visible: true, message, error, _timer: setTimeout(() => { this.toast.visible = false; }, 3000) };
+      },
+    };
+  }
+  </script>
+</body>
+</html>

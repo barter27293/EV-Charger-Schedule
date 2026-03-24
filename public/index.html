@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EV Charger Scheduler</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <style>
+    [x-cloak] { display: none !important; }
+    /* Prevent text selection while dragging */
+    .no-select { user-select: none; -webkit-user-select: none; }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen"
+  x-data="app()" x-init="init()" x-cloak
+  @mousemove.window="onMouseMove($event)"
+  @mouseup.window="onMouseUp($event)">
+
+  <!-- Name picker modal -->
+  <div x-show="!currentUser" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+    <div class="bg-white rounded-xl shadow-xl p-8 w-full max-w-sm mx-4">
+      <h2 class="text-xl font-bold text-gray-800 mb-2">Welcome!</h2>
+      <p class="text-gray-500 text-sm mb-6">Who are you? This is saved locally.</p>
+      <select x-model="pickedUser" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 mb-4">
+        <option value="">-- Select your name --</option>
+        <template x-for="emp in employees" :key="emp.id">
+          <option :value="emp.name" x-text="emp.name"></option>
+        </template>
+      </select>
+      <button @click="confirmUser()" :disabled="!pickedUser"
+        class="w-full bg-green-600 hover:bg-green-700 disabled:opacity-40 text-white rounded-lg px-4 py-2 font-semibold text-sm transition">
+        Continue
+      </button>
+    </div>
+  </div>
+
+  <!-- Booking / cancel modal -->
+  <div x-show="bookingModal.open" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+    <div class="bg-white rounded-xl shadow-xl p-6 w-full max-w-sm mx-4">
+
+      <!-- Cancel own booking -->
+      <template x-if="bookingModal.cancelBlock">
+        <div>
+          <h2 class="text-lg font-bold text-gray-800 mb-1">Your booking</h2>
+          <p class="text-gray-500 text-sm mb-1">
+            <span x-text="bookingModal.chargerName"></span> &mdash;
+            <span x-text="formatModalDate(bookingModal.date)"></span>
+          </p>
+          <p class="text-gray-500 text-sm mb-6">
+            <span x-text="formatHour(bookingModal.startHour)"></span>
+            &ndash;
+            <span x-text="formatHour(bookingModal.endHour)"></span>
+          </p>
+          <div class="flex gap-3">
+            <button @click="cancelBooking()"
+              class="flex-1 bg-red-500 hover:bg-red-600 text-white rounded-lg px-4 py-2 font-semibold text-sm transition">
+              Cancel booking
+            </button>
+            <button @click="bookingModal.open = false"
+              class="flex-1 border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg px-4 py-2 font-semibold text-sm transition">
+              Close
+            </button>
+          </div>
+        </div>
+      </template>
+
+      <!-- Create new booking -->
+      <template x-if="!bookingModal.cancelBlock">
+        <div>
+          <h2 class="text-lg font-bold text-gray-800 mb-1">Book this slot?</h2>
+          <p class="text-gray-500 text-sm mb-1">
+            <span x-text="bookingModal.chargerName"></span> &mdash;
+            <span x-text="formatModalDate(bookingModal.date)"></span>
+          </p>
+          <p class="text-gray-500 text-sm mb-6">
+            <span x-text="formatHour(bookingModal.startHour)"></span>
+            &ndash;
+            <span x-text="formatHour(bookingModal.endHour)"></span>
+          </p>
+          <div class="flex gap-3">
+            <button @click="createBooking()"
+              class="flex-1 bg-green-600 hover:bg-green-700 text-white rounded-lg px-4 py-2 font-semibold text-sm transition">
+              Book for <span x-text="currentUser"></span>
+            </button>
+            <button @click="bookingModal.open = false"
+              class="flex-1 border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg px-4 py-2 font-semibold text-sm transition">
+              Cancel
+            </button>
+          </div>
+        </div>
+      </template>
+
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div x-show="toast.visible" x-transition
+    class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white pointer-events-none"
+    :class="toast.error ? 'bg-red-500' : 'bg-green-600'"
+    x-text="toast.message">
+  </div>
+
+  <!-- Header -->
+  <header class="bg-white border-b border-gray-200 shadow-sm">
+    <div class="w-full px-4 py-4 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <span class="text-2xl">⚡</span>
+        <h1 class="text-lg font-bold text-gray-800">EV Charger Scheduler</h1>
+      </div>
+      <div class="flex items-center gap-4">
+        <span x-show="currentUser" class="text-sm text-gray-500">
+          Signed in as <strong x-text="currentUser"></strong>
+          <button @click="changeUser()" class="ml-2 text-green-600 hover:underline text-xs">change</button>
+        </span>
+        <a href="/config.html" class="text-sm text-gray-500 hover:text-gray-800 transition">Config</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Week navigation -->
+  <div class="w-full px-4 py-4 flex items-center gap-3">
+    <button @click="prevWeek()" class="p-2 rounded-lg hover:bg-gray-200 transition text-gray-600">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+    </button>
+    <button @click="goToday()" class="px-3 py-1.5 text-sm border border-gray-300 rounded-lg hover:bg-gray-100 transition text-gray-700 font-medium">Today</button>
+    <button @click="nextWeek()" class="p-2 rounded-lg hover:bg-gray-200 transition text-gray-600">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+    </button>
+    <span class="text-sm font-semibold text-gray-700" x-text="weekLabel()"></span>
+  </div>
+
+  <!-- Charger grids -->
+  <div class="w-full px-4 pb-8" x-show="chargers.length > 0">
+
+    <!-- Responsive grid: 1 col on mobile, 2 cols on large screens -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+
+    <template x-for="charger in chargers" :key="charger.id">
+      <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto no-select min-w-0">
+
+        <!-- Card header -->
+        <div class="px-3 py-2 border-b border-gray-100 font-semibold text-sm text-gray-700" x-text="charger.name"></div>
+
+        <div class="flex" style="min-width: 340px">
+
+          <!-- Time labels column -->
+          <div class="flex-none border-r border-gray-200" style="width: 40px">
+            <div class="border-b border-gray-200" :style="`height: 36px`"></div>
+            <template x-for="hour in workingHours" :key="hour">
+              <div class="flex items-start justify-center pt-0.5 text-gray-400 font-mono border-b border-gray-100"
+                style="font-size: 10px"
+                :style="`height: ${SLOT_HEIGHT}px`"
+                x-text="formatHour(hour)">
+              </div>
+            </template>
+          </div>
+
+          <!-- Day columns -->
+          <div class="flex flex-1 min-w-0">
+            <template x-for="day in weekDays" :key="day.date">
+              <div class="flex-1 flex flex-col border-r border-gray-100 last:border-r-0 min-w-0" style="min-width: 60px">
+
+                <!-- Day header -->
+                <div class="flex-none flex flex-col items-center justify-center border-b border-gray-200 font-medium"
+                  style="font-size: 11px; height: 36px"
+                  :class="day.isToday ? 'text-green-700 bg-green-50' : 'text-gray-600'">
+                  <span x-text="day.label"></span>
+                  <span class="font-normal opacity-70" x-text="day.dateLabel"></span>
+                </div>
+
+                <!-- Hours container — the main interaction area -->
+                <div class="relative flex-none"
+                  :style="`height: ${workingHours.length * SLOT_HEIGHT}px`"
+                  data-hours>
+
+                  <!-- Background hour cells (grid lines + drag targets) -->
+                  <template x-for="hour in workingHours" :key="hour">
+                    <div class="absolute w-full border-b border-gray-100 transition-colors duration-75"
+                      :class="{
+                        'bg-gray-50': isPast(day.date, hour),
+                        'bg-green-50/60': isInDragSelection(charger.id, day.date, hour),
+                        'cursor-crosshair hover:bg-green-50': !isPast(day.date, hour) && !getBooking(charger.id, day.date, hour),
+                      }"
+                      :style="`top: ${hourToOffset(hour)}px; height: ${SLOT_HEIGHT}px`"
+                      @mousedown="startDrag(charger.id, day.date, hour, $event)"
+                      @mouseover="continueDrag(charger.id, day.date, hour)">
+                    </div>
+                  </template>
+
+                  <!-- Drag-selection overlay (dashed green box while dragging) -->
+                  <div
+                    x-show="drag.active && drag.chargerId === charger.id && drag.date === day.date"
+                    class="absolute left-1 right-1 pointer-events-none rounded border-2 border-dashed border-green-500 bg-green-100/50 z-20"
+                    :style="dragOverlayStyle(charger.id, day.date)">
+                  </div>
+
+                  <!-- Booking blocks -->
+                  <template x-for="block in getBookingBlocks(charger.id, day.date)" :key="block.startHour">
+                    <div class="absolute left-1 right-1 rounded flex flex-col overflow-hidden shadow-sm z-10"
+                      :class="block.employee_name === currentUser
+                        ? 'bg-green-100 border border-green-300 text-green-800'
+                        : 'bg-blue-100 border border-blue-300 text-blue-800'"
+                      :style="`top: ${blockTop(charger.id, day.date, block)}px; height: ${blockHeight(charger.id, day.date, block)}px`">
+
+                      <!-- Top resize grip -->
+                      <div
+                        x-show="block.employee_name === currentUser && !isPast(day.date, block.startHour)"
+                        class="flex-none h-2 flex items-center justify-center cursor-ns-resize hover:bg-black/10 group"
+                        @mousedown.stop.prevent="startResize('top', charger.id, day.date, block, $event)">
+                        <div class="w-7 h-0.5 rounded-full bg-current opacity-30 group-hover:opacity-70 transition-opacity"></div>
+                      </div>
+
+                      <!-- Name / click to cancel -->
+                      <div class="flex-1 flex items-center justify-center min-h-0 overflow-hidden px-1"
+                        :class="block.employee_name === currentUser && !isPast(day.date, block.startHour) ? 'cursor-pointer' : ''"
+                        @click.stop="block.employee_name === currentUser && !isPast(day.date, block.startHour) && openCancelModal(charger.id, charger.name, day.date, block)">
+                        <span class="text-xs font-medium truncate leading-tight text-center" x-text="block.employee_name"></span>
+                      </div>
+
+                      <!-- Bottom resize grip -->
+                      <div
+                        x-show="block.employee_name === currentUser && !isPast(day.date, block.startHour)"
+                        class="flex-none h-2 flex items-center justify-center cursor-ns-resize hover:bg-black/10 group"
+                        @mousedown.stop.prevent="startResize('bottom', charger.id, day.date, block, $event)">
+                        <div class="w-7 h-0.5 rounded-full bg-current opacity-30 group-hover:opacity-70 transition-opacity"></div>
+                      </div>
+
+                    </div>
+                  </template>
+
+                </div><!-- /hours container -->
+              </div><!-- /day col -->
+            </template>
+          </div><!-- /day columns -->
+
+        </div><!-- /flex row -->
+      </div><!-- /charger grid -->
+    </template>
+
+    </div><!-- /responsive grid -->
+  </div>
+
+  <div x-show="chargers.length === 0" class="w-full px-4 py-12 text-center text-gray-400">
+    No chargers configured. <a href="/config.html" class="text-green-600 hover:underline">Add one in Config.</a>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
